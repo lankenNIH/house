@@ -6,18 +6,50 @@ function luminance(red, green, blue) {
   return red * .2126 + green * .7152 + blue * .0722;
 }
 
+const linearChannels = Float32Array.from({ length: 256 }, (_, byte) => {
+  const value = byte / 255;
+  return value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4;
+});
+const displayChannels = Uint8Array.from({ length: 4097 }, (_, index) => {
+  const value = index / 4096;
+  return Math.round(255 * (value <= .0031308 ? value * 12.92 : 1.055 * value ** (1 / 2.4) - .055));
+});
+
+// Soft reflections on upper doors under recessed lights and along the island's window-facing end.
+const cabinetReflections = {
+  'kitchen-cabinets': [[94, 165, 19, 29, .067], [322, 169, 23, 26, .051],
+    [485, 175, 24, 40, .065], [629, 135, 30, 26, .059], [563, 153, 17, 23, .05]],
+  'island-cabinets': [[185, 392, 26, 66, .018], [382, 352, 69, 31, .006]],
+  'dining-cabinets': [[922, 109, 33, 28, .038], [1012, 105, 34, 37, .042], [1143, 86, 34, 28, .033]],
+};
+
+// Tight bounds around the existing pulls and knobs, sampled from the room photograph.
+const cabinetHardware = {
+  'kitchen-cabinets': [
+    [146, 257, 158, 264], [334, 257, 346, 264], [369, 257, 380, 264],
+    [424, 257, 433, 264], [445, 257, 453, 264], [568, 258, 577, 266], [628, 178, 641, 186],
+    [94, 327, 117, 334], [94, 351, 117, 358], [94, 382, 117, 389],
+    [523, 332, 540, 340], [546, 336, 558, 344], [561, 339, 577, 346],
+    [528, 355, 540, 362], [553, 360, 575, 369], [528, 392, 542, 400], [553, 399, 574, 408],
+  ],
+  'dining-cabinets': [
+    [915, 267, 930, 275], [973, 268, 981, 277], [1091, 268, 1110, 278],
+    [867, 364, 888, 373], [893, 371, 907, 380], [912, 371, 934, 379],
+    [1047, 386, 1072, 394], [1083, 396, 1100, 406], [1113, 394, 1139, 402],
+  ],
+};
+
 const roomMasks = {
   'kitchen-cabinets': {
     reference: [201, 184, 163],
     outline: `
-      M54 150 L199 154 L199 163 L195 168 L195 268 L115 266 L114 258 L111 258
-      L110 250 L105 251 L102 258 L94 257 L89 263 L83 260 L77 265 L72 261 L64 267 L54 267 Z
+      M54 150 L199 154 L199 161 L196 165 L196 267 L54 267 Z
       M293 161 L410 168 L472 155 L470 151 L530 141 L531 152 L541 213 L542 235
       L472 236 L472 268 L387 267 L297 268 L296 220 L300 220 L300 210 L296 204 Z
       M367 167 L371 167 L373 183 L372 197 Q370 211 366 198 L367 183 Z
-      M539 146 L589 136 L593 141 L591 268 L541 268 L542 213 Z
-      M586 127 L687 108 L747 119 L745 129 L747 397 L711 399 L708 404 L686 410
-      L685 190 L591 198 L589 137 Z
+      M538 146 L589 136 L591 268 L541 268 L542 213 Z
+      M584 127 L687 108 L747 119 L745 129 L747 392 L737 395 L711 398
+      Q706 398 708 404 L719 444 L693 452 L684 409 L685 190 L591 198 L589 137 Z
       M56 322 L150 317 L150 401 L55 412 Z
       M212 317 L298 313 L301 329 L212 333 Z
       M363 310 L407 308 L459 316 L458 341 L375 327 L362 327 Z
@@ -145,8 +177,74 @@ class RoomPreview {
           alpha.push(mask[p]);
         }
       }
-      return [id, { reference, pixels: Uint32Array.from(pixels), alpha: Uint8Array.from(alpha) }];
+      const region = { reference, pixels: Uint32Array.from(pixels), alpha: Uint8Array.from(alpha) };
+      if (cabinetReflections[id]) {
+        this.buildCabinetLighting(region, id, xScale, yScale);
+      }
+      return [id, region];
     }));
+  }
+
+  buildCabinetLighting(region, id, xScale, yScale) {
+    const source = this.original.data;
+    const width = this.canvas.width;
+    const reflections = cabinetReflections[id];
+    const hardware = cabinetHardware[id] ?? [];
+    const referenceLight = luminance(...region.reference.map(byte => linearChannels[byte]));
+    const diffuse = new Float32Array(region.pixels.length);
+    const specular = new Float32Array(region.pixels.length);
+
+    for (let i = 0; i < region.pixels.length; i++) {
+      const p = region.pixels[i];
+      const x = (p / 4 % width) / xScale;
+      const y = Math.floor(p / 4 / width) / yScale;
+      const light = luminance(
+        linearChannels[source[p]], linearChannels[source[p + 1]], linearChannels[source[p + 2]],
+      ) / referenceLight;
+      diffuse[i] = light ** 1.55;
+      let reflected = Math.max(0, light - 1.05) * .018;
+      for (const [centerX, centerY, radiusX, radiusY, amount] of reflections) {
+        const distance = ((x - centerX) / radiusX) ** 2 + ((y - centerY) / radiusY) ** 2;
+        if (distance < 6) reflected += amount * Math.exp(-distance * 1.5);
+      }
+      specular[i] = reflected;
+
+      // Separate the leaves and their soft edges from the cream cupboard behind them.
+      if (id === 'kitchen-cabinets' && x < 120 && y > 243 && y < 269) {
+        region.alpha[i] *= Math.min(1, Math.max(0, (light - .48) / .25));
+      }
+      if (light < .73 && hardware.some(([left, top, right, bottom]) => (
+        x >= left && x <= right && y >= top && y <= bottom
+      ))) {
+        region.alpha[i] *= Math.max(.10, (light - .49) / .24);
+      }
+    }
+    region.diffuse = diffuse;
+    region.specular = specular;
+  }
+
+  renderCabinet(region, target) {
+    const { pixels, alpha, diffuse, specular } = region;
+    const source = this.original.data;
+    const result = this.output.data;
+    const reflectance = target.map(byte => linearChannels[byte]);
+    const depth = (1 - luminance(...target) / 255) ** 2;
+    const exposure = 1 - depth * .76;
+
+    for (let i = 0; i < pixels.length; i++) {
+      const pixel = pixels[i];
+      const strength = alpha[i] / 255;
+      const light = exposure * (diffuse[i] * depth + Math.pow(diffuse[i], .54) * (1 - depth));
+      const sheen = specular[i] * depth;
+      for (let channel = 0; channel < 3; channel++) {
+        // Add the warm light reflection separately from the finish color.
+        const warmLight = channel === 0 ? 1 : channel === 1 ? .85 : .67;
+        const linear = reflectance[channel] * light + sheen * warmLight;
+        const shaded = displayChannels[Math.min(4096, Math.round(linear * 4096))];
+        const original = source[pixel + channel];
+        result[pixel + channel] = original + (shaded - original) * strength;
+      }
+    }
   }
 
   render(finishes, original) {
@@ -161,26 +259,25 @@ class RoomPreview {
 
     for (const [id, finish] of Object.entries(finishes)) {
       if (finish.original) continue;
-      const { pixels, alpha, reference } = this.regions[id];
+      const region = this.regions[id];
       const target = finish.hex.match(/[\da-f]{2}/gi).map(value => parseInt(value, 16));
+      if (region.diffuse) {
+        this.renderCabinet(region, target);
+        continue;
+      }
+      const { pixels, alpha, reference } = region;
       const ratios = target.map((value, index) => value / reference[index]);
-      const isCabinet = id.endsWith('cabinets');
       const isCounter = id.endsWith('counter');
-      const referenceLight = luminance(...reference);
-      const maxShade = 255 / Math.max(...target);
 
       for (let i = 0; i < pixels.length; i++) {
         const p = pixels[i];
         let strength = alpha[i] / 255;
         const light = luminance(source[p], source[p + 1], source[p + 2]);
-        // Let knobs, deep seams, and reflected highlights retain more of the source.
-        if (id !== 'hardwood') strength *= Math.min(1, Math.max(.14, (light - 39) / 71));
-        // A common shade multiplier keeps the cabinet color consistent across each face.
-        const shade = Math.min(maxShade, 1 + (light / referenceLight - 1) * .75);
+        if (isCounter) strength *= Math.min(1, Math.max(.14, (light - 39) / 71));
         const sheen = isCounter ? Math.max(0, light - 220) * .33 : 0;
         for (let c = 0; c < 3; c++) {
           const value = source[p + c];
-          const shaded = isCabinet ? target[c] * shade : value * ratios[c] + sheen;
+          const shaded = value * ratios[c] + sheen;
           result[p + c] = value + (shaded - value) * strength;
         }
       }
