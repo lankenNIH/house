@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#282e25">
+  <title>Finish Studio | Kitchen &amp; dining</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+  <script defer src="materials.js"></script>
+  <script defer src="assets/room-image.js"></script>
+  <script defer src="scene.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="header-inner">
+      <div class="brand"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span> Finish Studio</div>
+      <div class="header-context">New construction <span></span> Kitchen &amp; dining</div>
+    </div>
+  </header>
+  <main>
+    <div class="intro">
+      <div>
+        <h1>Kitchen <em>&amp; dining</em></h1>
+        <p>Try cabinet, countertop, and hardwood finishes together in your room.</p>
+      </div>
+      <div class="intro-actions">
+        <button class="button button-outline" id="reset" type="button"><span aria-hidden="true">↺</span> Reset finishes</button>
+        <button class="button button-outline" id="open-saved" type="button" aria-haspopup="dialog">Saved combinations</button>
+        <button class="button button-primary" id="open-save" type="button" aria-haspopup="dialog">Save combination</button>
+      </div>
+    </div>
+    <div class="studio">
+      <section class="preview panel" aria-labelledby="preview-title">
+        <div class="panel-header">
+          <h2 id="preview-title"><span class="live-dot" aria-hidden="true"></span> Room preview</h2>
+          <button class="button button-subtle" id="compare" type="button" aria-pressed="false">Compare with original</button>
+        </div>
+        <div class="stage" id="stage" aria-busy="true">
+          <canvas id="room" role="img" aria-label="Kitchen and dining room with the selected finishes and the dark wood dining set"></canvas>
+          <div class="hotspots" id="hotspots" aria-label="Select a surface in the room"></div>
+          <p class="scene-status" id="scene-status" role="status">Loading room preview…</p>
+        </div>
+        <div class="preview-footer">
+          <button class="button button-subtle" id="markers" type="button" aria-pressed="true"><span class="marker-icon" aria-hidden="true"></span> Surface markers</button>
+          <span class="view-label" id="view-label">Selected finishes</span>
+        </div>
+      </section>
+      <aside class="controls panel" aria-labelledby="surface-title">
+        <div class="controls-heading"><h2 id="surface-title">Surfaces</h2></div>
+        <div class="surface-list" id="surfaces"></div>
+        <section class="palette" id="palette" aria-labelledby="palette-title">
+          <h3 id="palette-title"></h3>
+          <div class="selection-info" id="selection-info"></div>
+          <div class="swatches" id="swatches" role="group" aria-labelledby="palette-title"></div>
+          <a class="product-link" id="product-link" target="_blank" rel="noopener noreferrer" hidden></a>
+        </section>
+      </aside>
+    </div>
+    <p class="footnote">Cabinet swatches are sampled from your photos. Room lighting affects how finishes appear in the preview.</p>
+  </main>
+  <dialog id="combinations" class="combinations panel" aria-labelledby="combinations-title">
+    <div class="combinations-header">
+      <h2 id="combinations-title">Saved combinations</h2>
+      <form method="dialog"><button class="button button-subtle" id="close-combinations">Close</button></form>
+    </div>
+    <form id="combination-form" class="combination-form">
+      <label for="combination-name">Name this combination</label>
+      <div class="combination-entry">
+        <input id="combination-name" required maxlength="80" placeholder="e.g. Olive cabinets &amp; light oak" autocomplete="off">
+        <button class="button button-primary" type="submit">Save</button>
+      </div>
+    </form>
+    <p id="combination-status" class="combination-status" role="status"></p>
+    <p id="combinations-empty" class="combination-empty">Saved finish combinations will appear here.</p>
+    <ul id="combination-list" class="combination-list"></ul>
+  </dialog>
+</body>
+</html>
